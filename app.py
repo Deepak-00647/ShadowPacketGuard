@@ -7,6 +7,7 @@ import click
 from flask import Flask, render_template, jsonify
 from flask_login import LoginManager
 from flask_wtf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 from extensions import limiter
 
 from config import DevelopmentConfig, ProductionConfig
@@ -43,6 +44,9 @@ def create_app(config_class=None):
 
     app = Flask(__name__)
     app.config.from_object(config_class)
+    if config_class is ProductionConfig:
+        # Render terminates TLS at its edge proxy and forwards client metadata.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     if config_class is ProductionConfig:
         ProductionConfig.validate()
