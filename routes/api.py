@@ -1,8 +1,8 @@
 """JSON data endpoints powering the dashboard's AJAX/Chart.js views."""
 from flask import Blueprint, jsonify, request, current_app
-from flask_login import login_required
+from flask_login import login_required, current_user
 
-from models import db, Packet, Alert
+from models import db, Packet, Alert, CaptureRun
 from services.packet_filter import PacketFilter
 from services.statistics import StatisticsService
 
@@ -14,9 +14,19 @@ def _engine():
 
 
 def _session_id():
-    """Resolve which session's data to show: explicit param, else the active
-    capture engine's session, else the most recent session in the DB."""
+    """Resolve only a session owned by the signed-in user in hosted mode."""
     sid = request.args.get("session_id")
+    if current_app.config.get("HOSTED_MODE"):
+        if sid:
+            owned = CaptureRun.query.filter_by(
+                session_id=sid, user_id=current_user.id
+            ).first()
+            return sid if owned else ""
+        latest = CaptureRun.query.filter_by(
+            user_id=current_user.id
+        ).order_by(CaptureRun.started_at.desc()).first()
+        return latest.session_id if latest else None
+
     if sid:
         return sid
     engine = _engine()
@@ -31,26 +41,25 @@ def _session_id():
 def packets():
     sid = _session_id()
     page = max(int(request.args.get("page", 1)), 1)
-    per_page = min(int(request.args.get("per_page", 50)), 200)
+    per_page = min(max(int(request.args.get("per_page", 50)), 1), 200)
 
-    # Make any packets captured since the last background flush visible before
-    # serving packet pages.
-    try:
-        _engine().storage.flush()
-    except Exception as exc:
-        current_app.logger.warning("Packet flush before /packets failed: %s", exc)
+    if not current_app.config.get("HOSTED_MODE"):
+        try:
+            _engine().storage.flush()
+        except Exception as exc:
+            current_app.logger.warning("Packet flush before /packets failed: %s", exc)
 
     query = db.session.query(Packet)
-    if sid:
+    if current_app.config.get("HOSTED_MODE"):
+        query = query.filter(Packet.owner_id == current_user.id)
+    if sid is not None:
         query = query.filter(Packet.session_id == sid)
-    query = PacketFilter.apply(query, request.args)
-    query = query.order_by(Packet.id.desc())
+    query = PacketFilter.apply(query, request.args).order_by(Packet.id.desc())
 
     total = query.count()
     rows = query.offset((page - 1) * per_page).limit(per_page).all()
-
     return jsonify({
-        "session_id": sid,
+        "session_id": sid or None,
         "page": page,
         "per_page": per_page,
         "total": total,
@@ -63,13 +72,15 @@ def packets():
 def alerts():
     sid = _session_id()
     query = db.session.query(Alert)
-    if sid:
+    if current_app.config.get("HOSTED_MODE"):
+        query = query.filter(Alert.owner_id == current_user.id)
+    if sid is not None:
         query = query.filter(Alert.session_id == sid)
     severity = request.args.get("severity")
     if severity and severity.upper() != "ALL":
         query = query.filter(Alert.severity == severity.capitalize())
     rows = query.order_by(Alert.id.desc()).limit(500).all()
-    return jsonify({"session_id": sid, "alerts": [a.to_dict() for a in rows]})
+    return jsonify({"session_id": sid or None, "alerts": [a.to_dict() for a in rows]})
 
 
 @api_bp.route("/stats")
@@ -85,18 +96,23 @@ def stats():
                 "packets_per_second": 0,
                 "bandwidth_bytes_per_second": 0,
             },
-            "protocol_distribution": [], "top_source_ips": [], "top_destination_ips": [],
-            "top_ports": [], "packet_rate_timeseries": [], "session_id": None,
+            "protocol_distribution": [],
+            "top_source_ips": [],
+            "top_destination_ips": [],
+            "top_ports": [],
+            "packet_rate_timeseries": [],
+            "session_id": None,
         })
 
-    # The capture thread can receive packets between background flushes. Flush
-    # once immediately before calculating the dashboard snapshot so totals,
-    # rates, bandwidth and charts are based on the newest captured packets.
-    try:
-        _engine().storage.flush()
-    except Exception as exc:
-        current_app.logger.warning("Packet flush before /stats failed: %s", exc)
+    if not current_app.config.get("HOSTED_MODE"):
+        try:
+            _engine().storage.flush()
+        except Exception as exc:
+            current_app.logger.warning("Packet flush before /stats failed: %s", exc)
 
+    # In hosted mode, _session_id() first verifies ownership through CaptureRun.
+    # Session IDs are unguessable and globally unique; this check prevents a
+    # client from asking the aggregate service for another user's session.
     return jsonify({
         "session_id": sid,
         "summary": StatisticsService.summary(sid),
