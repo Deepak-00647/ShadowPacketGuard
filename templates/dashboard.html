@@ -6,18 +6,22 @@
   <div id="capture-status-badge" class="ns-status-badge status-stopped">STOPPED</div>
 </div>
 
+{% if hosted_mode %}
+<div class="alert alert-info mt-3">Hosted agent mode: packet capture runs on your paired computer, not on the Render server. Manage your devices in <a href="{{ url_for('dashboard.agents') }}" class="alert-link">Capture Agents</a>.</div>
+{% endif %}
+
 <div class="ns-card ns-controls">
   <div class="row g-3 align-items-end">
     <div class="col-md-4">
       <label class="form-label" for="interface-select">Network Interface</label>
-      <select id="interface-select" class="form-select">
+      <select id="interface-select" class="form-select" {% if hosted_mode %}disabled{% endif %}>
         {% for iface in interfaces %}
           <option value="{{ iface }}">{{ iface }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="col-md-8 d-flex flex-wrap gap-2">
-      <button id="btn-start" class="btn btn-success"><i class="fa-solid fa-play"></i> Start</button>
+      <button id="btn-start" class="btn btn-success" {% if hosted_mode %}disabled{% endif %}><i class="fa-solid fa-play"></i> Start</button>
       <button id="btn-pause" class="btn btn-warning" disabled><i class="fa-solid fa-pause"></i> Pause</button>
       <button id="btn-resume" class="btn btn-info" disabled><i class="fa-solid fa-play"></i> Resume</button>
       <button id="btn-stop" class="btn btn-danger" disabled><i class="fa-solid fa-stop"></i> Stop</button>
@@ -72,5 +76,6 @@
 {% endblock %}
 
 {% block scripts %}
+<script>window.SHADOWPACKETGUARD_HOSTED = {{ 'true' if hosted_mode else 'false' }};</script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}
