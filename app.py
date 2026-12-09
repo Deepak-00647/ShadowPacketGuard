@@ -4,11 +4,11 @@ Application entry point / factory.
 """
 import os
 import click
-from flask import Flask, render_template
+from flask import Flask, render_template, jsonify
 from flask_login import LoginManager
 from flask_wtf import CSRFProtect
 
-from config import DevelopmentConfig
+from config import DevelopmentConfig, ProductionConfig
 from models import db, User
 from services.packet_capture import PacketCaptureEngine
 from services.packet_parser import PacketParser
@@ -30,11 +30,27 @@ login_manager.login_view = "auth.login"  # type: ignore[assignment]
 login_manager.login_message_category = "info"
 
 
-def create_app(config_class=DevelopmentConfig):
+def create_app(config_class=None):
+    # Local development remains the default. Hosted deployments must opt in
+    # explicitly so production security settings are never selected by accident.
+    if config_class is None:
+        config_class = (
+            ProductionConfig
+            if os.environ.get("SHADOWPACKETGUARD_ENV", "").lower() == "production"
+            else DevelopmentConfig
+        )
+
     app = Flask(__name__)
     app.config.from_object(config_class)
 
-    os.makedirs(os.path.dirname(app.config["SQLALCHEMY_DATABASE_URI"].replace("sqlite:///", "")), exist_ok=True)
+    if config_class is ProductionConfig:
+        ProductionConfig.validate()
+
+    database_uri = app.config["SQLALCHEMY_DATABASE_URI"]
+    if database_uri.startswith("sqlite:///"):
+        database_path = database_uri.replace("sqlite:///", "", 1)
+        os.makedirs(os.path.dirname(os.path.abspath(database_path)), exist_ok=True)
+
     os.makedirs(app.config["LOG_DIR"], exist_ok=True)
     os.makedirs(app.config["REPORT_DIR"], exist_ok=True)
 
@@ -48,9 +64,14 @@ def create_app(config_class=DevelopmentConfig):
 
     @login_manager.user_loader
     def load_user(user_id):
-        return db.session.get(User, int(user_id))
+        try:
+            return db.session.get(User, int(user_id))
+        except (TypeError, ValueError):
+            return None
 
-    # --- Wire up the packet processing pipeline ---
+    # The existing on-device capture pipeline remains available in local mode.
+    # Hosted mode will be connected to per-user capture agents in the next phase;
+    # it must not capture the Render container's network interfaces.
     parser = PacketParser()
     storage = PacketStorage(app, batch_size=app.config["CAPTURE_BATCH_FLUSH_SIZE"])
     alert_manager = AlertManager(app)
@@ -74,6 +95,12 @@ def create_app(config_class=DevelopmentConfig):
     app.register_blueprint(api_bp)
     app.register_blueprint(reports_bp)
 
+    @app.get("/health")
+    def health():
+        # Liveness only; database readiness is checked separately by deployment
+        # monitoring once the production data layer is enabled.
+        return jsonify({"status": "ok", "service": "ShadowPacketGuard"}), 200
+
     with app.app_context():
         db.create_all()
 
@@ -82,14 +109,14 @@ def create_app(config_class=DevelopmentConfig):
     @click.option("--email", "email", prompt=True, required=True)
     @click.option("--password", "password", prompt=True, hide_input=True, confirmation_prompt=False, required=True)
     def create_admin(username, email, password):
-        """Create an admin user: flask --app app.py create-admin --username <username> --email <email> --password <password>"""
+        """Create an admin user using an explicit CLI operation."""
         if User.query.filter_by(username=username).first():
             click.echo("A user with that username already exists.")
             return
-        user = User()
-        user.username = username
-        user.email = email
-        user.role = "admin"
+        if User.query.filter_by(email=email.lower()).first():
+            click.echo("A user with that email already exists.")
+            return
+        user = User(username=username, email=email.lower(), role="admin")
         user.set_password(password)
         db.session.add(user)
         db.session.commit()
@@ -97,10 +124,7 @@ def create_app(config_class=DevelopmentConfig):
 
     @app.errorhandler(404)
     def not_found(e):
-        if getattr(e, "description", None):
-            message = e.description
-        else:
-            message = "The page you requested could not be found."
+        message = getattr(e, "description", None) or "The page you requested could not be found."
         return render_template("404.html", message=message), 404
 
     @app.errorhandler(500)
@@ -114,7 +138,6 @@ def create_app(config_class=DevelopmentConfig):
 app = create_app()
 
 if __name__ == "__main__":
-    # Keep capture control local by default. Enable debug explicitly through
-    # the environment when developing; never enable it implicitly.
     debug = os.environ.get("SHADOWPACKETGUARD_DEBUG", "").lower() in {"1", "true", "yes"}
-    app.run(host="127.0.0.1", port=5000, debug=debug, use_reloader=False, threaded=True)
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port, debug=debug, use_reloader=False, threaded=True)
