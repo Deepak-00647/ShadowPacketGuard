@@ -23,6 +23,8 @@ from routes.dashboard import dashboard_bp
 from routes.capture import capture_bp
 from routes.api import api_bp
 from routes.reports import reports_bp
+from routes.agents import agents_bp
+from routes.agent_api import agent_api_bp
 
 csrf = CSRFProtect()
 login_manager = LoginManager()
@@ -31,8 +33,6 @@ login_manager.login_message_category = "info"
 
 
 def create_app(config_class=None):
-    # Local development remains the default. Hosted deployments must opt in
-    # explicitly so production security settings are never selected by accident.
     if config_class is None:
         config_class = (
             ProductionConfig
@@ -56,6 +56,8 @@ def create_app(config_class=None):
 
     db.init_app(app)
     csrf.init_app(app)
+    # Agent requests use bearer credentials rather than browser cookies/CSRF.
+    csrf.exempt(agent_api_bp)
     login_manager.init_app(app)
 
     logger = setup_logger("shadowpacketguard", app.config["LOG_DIR"])
@@ -69,11 +71,12 @@ def create_app(config_class=None):
         except (TypeError, ValueError):
             return None
 
-    # The existing on-device capture pipeline remains available in local mode.
-    # Hosted mode will be connected to per-user capture agents in the next phase;
-    # it must not capture the Render container's network interfaces.
     parser = PacketParser()
-    storage = PacketStorage(app, batch_size=app.config["CAPTURE_BATCH_FLUSH_SIZE"])
+    storage = PacketStorage(
+        app,
+        batch_size=app.config["CAPTURE_BATCH_FLUSH_SIZE"],
+        start_background=app.config["ENABLE_LOCAL_CAPTURE"],
+    )
     alert_manager = AlertManager(app)
 
     def on_alert(alert_type, severity, source_ip, description):
@@ -94,11 +97,11 @@ def create_app(config_class=None):
     app.register_blueprint(capture_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(reports_bp)
+    app.register_blueprint(agents_bp)
+    app.register_blueprint(agent_api_bp)
 
     @app.get("/health")
     def health():
-        # Liveness only; database readiness is checked separately by deployment
-        # monitoring once the production data layer is enabled.
         return jsonify({"status": "ok", "service": "ShadowPacketGuard"}), 200
 
     with app.app_context():
