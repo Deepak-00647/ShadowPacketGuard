@@ -13,7 +13,9 @@ def _database_uri():
     uri = os.environ.get("DATABASE_URL") or os.environ.get("NETSCOPE_DB_URI")
     if uri:
         if uri.startswith("postgres://"):
-            uri = "postgresql://" + uri[len("postgres://"):]
+            uri = "postgresql+psycopg://" + uri[len("postgres://"):]
+        elif uri.startswith("postgresql://"):
+            uri = "postgresql+psycopg://" + uri[len("postgresql://"):]
         return uri
     return f"sqlite:///{os.path.join(BASE_DIR, 'database', 'netscope.db')}"
 
