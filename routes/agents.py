@@ -8,6 +8,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import login_required, current_user
 
 from models import db, Agent, AgentPairing
+from extensions import limiter
 
 agents_bp = Blueprint("agents", __name__, url_prefix="/api/agents")
 
@@ -17,6 +18,7 @@ def _hash(value):
 
 
 @agents_bp.post("/pairing")
+@limiter.limit("5 per minute")
 @login_required
 def create_pairing():
     active_count = Agent.query.filter_by(user_id=current_user.id, revoked_at=None).count()
