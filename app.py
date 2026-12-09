@@ -7,6 +7,7 @@ import click
 from flask import Flask, render_template, jsonify
 from flask_login import LoginManager
 from flask_wtf import CSRFProtect
+from extensions import limiter
 
 from config import DevelopmentConfig, ProductionConfig
 from models import db, User
@@ -56,6 +57,7 @@ def create_app(config_class=None):
 
     db.init_app(app)
     csrf.init_app(app)
+    limiter.init_app(app)
     # Agent requests use bearer credentials rather than browser cookies/CSRF.
     csrf.exempt(agent_api_bp)
     login_manager.init_app(app)
