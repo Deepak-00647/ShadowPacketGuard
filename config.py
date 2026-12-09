@@ -22,6 +22,7 @@ class Config:
     # --- Core / Security ---
     SECRET_KEY = os.environ.get("SECRET_KEY") or os.environ.get("NETSCOPE_SECRET_KEY")
     WTF_CSRF_ENABLED = True
+    MAX_CONTENT_LENGTH = 2 * 1024 * 1024
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     PERMANENT_SESSION_LIFETIME = timedelta(hours=8)
@@ -78,3 +79,5 @@ class ProductionConfig(Config):
             raise RuntimeError("SECRET_KEY must be configured in production.")
         if cls.SQLALCHEMY_DATABASE_URI.startswith("sqlite:"):
             raise RuntimeError("Production requires a persistent PostgreSQL DATABASE_URL.")
+        if not cls.HOSTED_MODE:
+            raise RuntimeError("Production must set SHADOWPACKETGUARD_HOSTED=true so the web server never captures its own interfaces.")
