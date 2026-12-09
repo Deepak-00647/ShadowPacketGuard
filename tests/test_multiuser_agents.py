@@ -44,8 +44,12 @@ def test_tenant_isolation_for_packets_alerts_and_reports(app):
     with app.app_context():
         owner = make_user("owner")
         other = make_user("other")
-        own_run = CaptureRun(session_id="a" * 32, user_id=owner.id, agent_id=1, interface="eth0")
-        other_run = CaptureRun(session_id="b" * 32, user_id=other.id, agent_id=2, interface="eth0")
+        own_agent = Agent(user_id=owner.id, name="Owner PC", token_hash=hashlib.sha256(b"owner-token").hexdigest())
+        other_agent = Agent(user_id=other.id, name="Other PC", token_hash=hashlib.sha256(b"other-token").hexdigest())
+        db.session.add_all([own_agent, other_agent])
+        db.session.flush()
+        own_run = CaptureRun(session_id="a" * 32, user_id=owner.id, agent_id=own_agent.id, interface="eth0")
+        other_run = CaptureRun(session_id="b" * 32, user_id=other.id, agent_id=other_agent.id, interface="eth0")
         db.session.add_all([own_run, other_run])
         db.session.flush()
         db.session.add_all([
