@@ -2,7 +2,7 @@ services:
   - type: web
     name: shadowpacketguard
     runtime: python
-    plan: starter
+    plan: 0.5c-512mb
     region: singapore
     numInstances: 1
     buildCommand: pip install -r requirements.txt
@@ -36,5 +36,5 @@ databases:
   - name: shadowpacketguard-db
     databaseName: shadowpacketguard
     user: shadowpacketguard
-    plan: basic-256mb
+    plan: 0.1c-256mb
     region: singapore
