@@ -6,6 +6,8 @@ class Alert(db.Model):
     __tablename__ = "alerts"
 
     id = db.Column(db.Integer, primary_key=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True, nullable=True)
+    agent_id = db.Column(db.Integer, db.ForeignKey("capture_agents.id"), index=True, nullable=True)
     session_id = db.Column(db.String(64), index=True, nullable=False)
     timestamp = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), index=True)
     alert_type = db.Column(db.String(64), index=True)

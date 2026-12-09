@@ -33,10 +33,11 @@ pip install -r requirements.txt
 
 ## Database and Admin Account
 
-The SQLite database and tables are created automatically on first run.
-The first account registered through `/register` becomes the admin user.
+The SQLite database and tables are created automatically on first local run.
+Public registrations always receive the regular `user` role. They never become
+administrators automatically.
 
-You can also create an admin from the CLI:
+Create an administrator explicitly from the CLI:
 
 ```bash
 flask --app app.py create-admin --username <username> --email <email> --password <password>
@@ -44,8 +45,8 @@ flask --app app.py create-admin --username <username> --email <email> --password
 
 ## Running the Application
 
-Start the app from a terminal or VS Code window running as Administrator
-(Windows) or with `sudo` (Linux/macOS):
+For local capture, start the app from a terminal or VS Code window running as
+Administrator (Windows) or with `sudo` (Linux/macOS):
 
 ```bash
 python app.py
@@ -94,9 +95,10 @@ ShadowPacketGuard/
   large packet bursts, and suspicious ports — each with severity and cooldown
   handling to reduce alert spam
 - PDF reports via ReportLab with recommendations based on detected activity
-- Security: CSRF protection (Flask-WTF), password hashing (Werkzeug),
-  parameterized database access (SQLAlchemy ORM), server-side input validation,
-  structured logging with rotation, and localhost-only binding
+- Security foundations: CSRF protection (Flask-WTF), password hashing
+  (Werkzeug), parameterized database access (SQLAlchemy ORM), server-side input
+  validation, hashed/revocable endpoint-agent credentials, and rate limits on
+  sensitive authentication and agent endpoints
 
 ## Detection Threshold Tuning
 
@@ -122,3 +124,27 @@ of the network being monitored before relying on alerts.
 - WebSocket-based push updates instead of polling
 - GeoIP enrichment for source/destination IPs
 - Packet payload hex/ASCII viewer with redaction of sensitive fields
+
+
+## Multi-user hosted mode (Render)
+
+The hosted architecture uses one local endpoint agent per participating user.
+The Render web service hosts the dashboard and API; it cannot sniff traffic from
+a visitor's private Wi-Fi or Ethernet interface.
+
+The endpoint agent:
+- Captures traffic on the user's own selected interface.
+- Sends normalized packet metadata over HTTPS in bounded batches.
+- Does not upload raw packet payloads.
+- Uses a per-device credential that can be revoked from the Capture Agents page.
+- Runs the existing heuristic threat detector per agent and stores alerts under
+  the authenticated account.
+
+See [Windows endpoint agent setup](agent/README.md) and
+[the multi-user architecture and deployment security notes](docs/RENDER_MULTIUSER_ARCHITECTURE.md).
+
+**Deployment status:** the Render Blueprint and hosted agent foundations are
+being prepared on the `deploy/render-multiuser-agent` branch. Do not expose the
+service to public users until automated tests pass and the remaining production
+hardening (database migrations, durable rate-limit storage for scaling, and
+deployment verification) is complete.

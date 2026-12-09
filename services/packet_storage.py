@@ -1,33 +1,39 @@
 """
-Buffers parsed packet dicts and flushes them to the database in batches.
+Buffers parsed local-capture packet records and flushes them in batches.
 
-Packets are still batched for throughput, but a background flush keeps the
-stored data close to real time so dashboard statistics do not wait for a full
-batch during low-volume traffic.
+Hosted ingestion writes authenticated, tenant-owned records directly through
+the ingestion API; it does not start a process-wide local capture flusher.
 """
 import threading
-import time
 
 from models import db, Packet
 
 
 class PacketStorage:
-    def __init__(self, app, batch_size: int = 50, flush_interval: float = 0.5):
+    def __init__(
+        self,
+        app,
+        batch_size: int = 50,
+        flush_interval: float = 0.5,
+        start_background: bool = True,
+    ):
         self.app = app
         self.batch_size = batch_size
         self.flush_interval = flush_interval
         self._buffer = []
         self._lock = threading.Lock()
         self._flush_stop = threading.Event()
-        self._flush_thread = threading.Thread(
-            target=self._flush_loop,
-            name="netscope-db-flusher",
-            daemon=True,
-        )
-        self._flush_thread.start()
+        self._flush_thread = None
+
+        if start_background:
+            self._flush_thread = threading.Thread(
+                target=self._flush_loop,
+                name="shadowpacketguard-db-flusher",
+                daemon=True,
+            )
+            self._flush_thread.start()
 
     def add(self, session_id: str, record: dict) -> Packet | None:
-        """Buffer a record and flush when the batch or timer requires it."""
         packet_obj_data = dict(record)
         packet_obj_data["session_id"] = session_id
 
@@ -37,7 +43,6 @@ class PacketStorage:
 
         if should_flush:
             self.flush()
-
         return packet_obj_data
 
     def flush(self) -> int:
@@ -53,26 +58,21 @@ class PacketStorage:
                 db.session.commit()
             except Exception:
                 db.session.rollback()
-                # Put the batch back so a transient DB error does not silently
-                # discard captured packets.
                 with self._lock:
                     self._buffer = batch + self._buffer
                 raise
         return len(batch)
 
     def _flush_loop(self):
-        """Flush small batches periodically for near-real-time dashboard data."""
         while not self._flush_stop.wait(self.flush_interval):
             try:
                 self.flush()
             except Exception:
-                # Capture thread/logging will report operational errors. Keep
-                # the flusher alive so the next interval can retry.
+                # Keep the flusher alive; the next interval retries.
                 pass
 
     def stop(self):
-        """Stop the background flusher and persist any remaining packets."""
         self._flush_stop.set()
-        if self._flush_thread.is_alive():
+        if self._flush_thread and self._flush_thread.is_alive():
             self._flush_thread.join(timeout=max(1.0, self.flush_interval * 2))
         self.flush()

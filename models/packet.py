@@ -6,12 +6,13 @@ class Packet(db.Model):
     __tablename__ = "packets"
 
     id = db.Column(db.Integer, primary_key=True)
+    # Tenant ownership is assigned by the authenticated ingestion endpoint,
+    # never accepted from the endpoint agent's JSON payload.
+    owner_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True, nullable=True)
+    agent_id = db.Column(db.Integer, db.ForeignKey("capture_agents.id"), index=True, nullable=True)
     session_id = db.Column(db.String(64), index=True, nullable=False)
-    # Stored as UTC. SQLite does not retain timezone metadata, so the API
-    # explicitly marks timestamps as UTC before the browser converts them to
-    # the user's local timezone.
     timestamp = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), index=True)
-    interface = db.Column(db.String(64))
+    interface = db.Column(db.String(128))
     protocol = db.Column(db.String(20), index=True)
     src_ip = db.Column(db.String(45), index=True)
     dst_ip = db.Column(db.String(45), index=True)

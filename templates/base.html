@@ -29,6 +29,7 @@
       <li><a href="{{ url_for('dashboard.packets') }}" class="{{ 'active' if request.endpoint=='dashboard.packets' }}"><i class="fa-solid fa-network-wired"></i> Packets</a></li>
       <li><a href="{{ url_for('dashboard.alerts') }}" class="{{ 'active' if request.endpoint=='dashboard.alerts' }}"><i class="fa-solid fa-triangle-exclamation"></i> Alerts</a></li>
       <li><a href="{{ url_for('dashboard.reports') }}" class="{{ 'active' if request.endpoint=='dashboard.reports' }}"><i class="fa-solid fa-file-pdf"></i> Reports</a></li>
+      <li><a href="{{ url_for('dashboard.agents') }}" class="{{ 'active' if request.endpoint=='dashboard.agents' }}"><i class="fa-solid fa-laptop"></i> Capture Agents</a></li>
     </ul>
     <div class="ns-sidebar-footer">
       <div class="ns-user"><i class="fa-solid fa-user-shield"></i> {{ current_user.username }} <span class="badge text-bg-secondary">{{ current_user.role }}</span></div>

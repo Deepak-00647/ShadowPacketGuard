@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: shadowpacketguard
+    runtime: python
+    plan: 0.5c-512mb
+    region: singapore
+    numInstances: 1
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /health
+    disk:
+      name: shadowpacketguard-reports
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: SHADOWPACKETGUARD_ENV
+        value: production
+      - key: SHADOWPACKETGUARD_HOSTED
+        value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shadowpacketguard-db
+          property: connectionString
+      - key: SHADOWPACKETGUARD_REPORT_DIR
+        value: /var/data/reports
+      - key: SHADOWPACKETGUARD_LOG_DIR
+        value: /tmp/shadowpacketguard-logs
+      - key: RATELIMIT_STORAGE_URI
+        value: memory://
+
+databases:
+  - name: shadowpacketguard-db
+    databaseName: shadowpacketguard
+    user: shadowpacketguard
+    plan: 0.1c-256mb
+    region: singapore
