@@ -106,7 +106,9 @@ def _validate_packet(item):
 
 @agent_api_bp.post("/claim")
 def claim_agent():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "message": "JSON object required."}), 400
     code = str(data.get("pairing_code") or "").strip().upper()
     name = str(data.get("agent_name") or "My device").strip()[:100]
     if not re.fullmatch(r"[A-Z0-9]{8}", code):
@@ -117,13 +119,21 @@ def claim_agent():
     if not pairing or _utc(pairing.expires_at) < now:
         return jsonify({"ok": False, "message": "Pairing code is invalid or expired."}), 401
 
+    # Atomically consume the one-time code so two simultaneous claims cannot
+    # create two agents from the same pairing secret.
+    claimed = AgentPairing.query.filter_by(id=pairing.id, used_at=None).update(
+        {AgentPairing.used_at: now}, synchronize_session=False
+    )
+    if claimed != 1:
+        db.session.rollback()
+        return jsonify({"ok": False, "message": "Pairing code has already been used."}), 409
+
     raw_token = secrets.token_urlsafe(40)
     agent = Agent(
         user_id=pairing.user_id,
         name=name or "My device",
         token_hash=_hash(raw_token),
     )
-    pairing.used_at = now
     db.session.add(agent)
     db.session.commit()
 
@@ -143,7 +153,9 @@ def ingest_packets():
     if not agent:
         return jsonify({"ok": False, "message": "Invalid or revoked agent credential."}), 401
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "message": "JSON object required."}), 400
     session_id = str(data.get("session_id") or "")
     interface = str(data.get("interface") or "").strip()
     items = data.get("packets")
@@ -222,7 +234,9 @@ def stop_agent_session():
     agent = _authenticated_agent()
     if not agent:
         return jsonify({"ok": False, "message": "Invalid or revoked agent credential."}), 401
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "message": "JSON object required."}), 400
     session_id = str(data.get("session_id") or "")
     run = CaptureRun.query.filter_by(
         session_id=session_id, user_id=agent.user_id, agent_id=agent.id
