@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, jsonify, request, current_app
 from models import db, Agent, AgentPairing, CaptureRun, Packet, Alert
 from services.threat_detection import ThreatDetector
+from extensions import limiter
 
 agent_api_bp = Blueprint("agent_api", __name__, url_prefix="/api/agent")
 DETECTOR_LOCK = threading.RLock()
@@ -105,6 +106,7 @@ def _validate_packet(item):
 
 
 @agent_api_bp.post("/claim")
+@limiter.limit("10 per minute")
 def claim_agent():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -148,6 +150,7 @@ def claim_agent():
 
 
 @agent_api_bp.post("/ingest")
+@limiter.limit("180 per minute")
 def ingest_packets():
     agent = _authenticated_agent()
     if not agent:
@@ -230,6 +233,7 @@ def ingest_packets():
 
 
 @agent_api_bp.post("/session/stop")
+@limiter.limit("30 per minute")
 def stop_agent_session():
     agent = _authenticated_agent()
     if not agent:
