@@ -1,10 +1,12 @@
 """Authentication routes: register, login, logout."""
+from datetime import datetime, timezone
+from urllib.parse import urljoin, urlparse
+
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_user, logout_user, login_required, current_user
 from flask_wtf import FlaskForm
 from wtforms import StringField, PasswordField, SubmitField
 from wtforms.validators import DataRequired, Length, Email, EqualTo
-from datetime import datetime, timezone
 
 from models import db, User
 
@@ -25,6 +27,16 @@ class LoginForm(FlaskForm):
     submit = SubmitField("Login")
 
 
+def _safe_next_url(target):
+    if not target:
+        return None
+    base = urlparse(request.host_url)
+    candidate = urlparse(urljoin(request.host_url, target))
+    if candidate.scheme in {"http", "https"} and candidate.netloc == base.netloc:
+        return target
+    return None
+
+
 @auth_bp.route("/register", methods=["GET", "POST"])
 def register():
     if current_user.is_authenticated:
@@ -32,19 +44,17 @@ def register():
 
     form = RegisterForm()
     if form.validate_on_submit():
-        if User.query.filter_by(username=form.username.data).first():
+        username = form.username.data.strip()
+        email = form.email.data.strip().lower()
+        if User.query.filter_by(username=username).first():
             flash("Username already taken.", "danger")
             return render_template("register.html", form=form)
-        if User.query.filter_by(email=form.email.data).first():
+        if User.query.filter_by(email=email).first():
             flash("Email already registered.", "danger")
             return render_template("register.html", form=form)
 
-        is_first_user = User.query.count() == 0
-        user = User(
-            username=form.username.data.strip(),
-            email=form.email.data.strip().lower(),
-            role="admin" if is_first_user else "user",
-        )
+        # Public sign-up must never grant administrative privileges.
+        user = User(username=username, email=email, role="user")
         user.set_password(form.password.data)
         db.session.add(user)
         db.session.commit()
@@ -66,7 +76,7 @@ def login():
             login_user(user)
             user.last_login = datetime.now(timezone.utc)
             db.session.commit()
-            next_page = request.args.get("next")
+            next_page = _safe_next_url(request.args.get("next"))
             return redirect(next_page or url_for("dashboard.index"))
         flash("Invalid username or password.", "danger")
 
