@@ -382,6 +382,16 @@ function updateButtons(status) {
 }
 
 async function refreshStatus() {
+  if (window.SHADOWPACKETGUARD_HOSTED) {
+    setStatusBadge("agent-mode");
+    ["btn-start", "btn-pause", "btn-resume", "btn-stop"].forEach(id => {
+      const button = document.getElementById(id);
+      if (button) button.disabled = true;
+    });
+    const meta = document.getElementById("capture-meta");
+    if (meta) meta.textContent = "Capture is controlled by your paired endpoint agent.";
+    return;
+  }
   const data = await nsFetch("/api/capture/status");
   setStatusBadge(data.status);
   updateButtons(data.status);
