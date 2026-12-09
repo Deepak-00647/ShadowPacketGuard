@@ -146,10 +146,17 @@ def capture(args):
     try:
         while True:
             try:
-                record = packet_queue.get(timeout=0.2)
-                pending.append(record)
+                pending.append(packet_queue.get(timeout=0.2))
             except queue.Empty:
                 pass
+
+            # Drain the queue quickly instead of processing only one packet
+            # per polling interval; this keeps up with normal live traffic.
+            while len(pending) < BATCH_SIZE:
+                try:
+                    pending.append(packet_queue.get_nowait())
+                except queue.Empty:
+                    break
 
             if len(pending) >= BATCH_SIZE or (
                 pending and time.monotonic() - last_flush >= FLUSH_INTERVAL
