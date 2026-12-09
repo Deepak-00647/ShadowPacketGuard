@@ -3,12 +3,15 @@ import hashlib
 import ipaddress
 import re
 import secrets
+import threading
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request, current_app
-from models import db, Agent, AgentPairing, CaptureRun, Packet
+from models import db, Agent, AgentPairing, CaptureRun, Packet, Alert
+from services.threat_detection import ThreatDetector
 
 agent_api_bp = Blueprint("agent_api", __name__, url_prefix="/api/agent")
+DETECTOR_LOCK = threading.RLock()
 
 SESSION_RE = re.compile(r"^[a-f0-9]{16,64}$")
 MAC_RE = re.compile(r"^[0-9a-fA-F:.-]{11,17}$")
@@ -167,6 +170,7 @@ def ingest_packets():
 
     try:
         rows = []
+        normalized_records = []
         for item in items:
             record = _validate_packet(item)
             record.update({
@@ -176,9 +180,35 @@ def ingest_packets():
                 "interface": interface,
             })
             rows.append(Packet(**record))
+            normalized_records.append(record)
     except (ValueError, TypeError) as exc:
         db.session.rollback()
         return jsonify({"ok": False, "message": str(exc)}), 400
+
+    # Keep heuristic state separate per endpoint agent. Alerts are persisted
+    # under the same authenticated owner and capture session as the packets.
+    detector_states = current_app.extensions.setdefault("agent_threat_detector_states", {})
+    with DETECTOR_LOCK:
+        state = detector_states.get(agent.id)
+        if state is None:
+            state = {"session_id": session_id}
+
+            def on_alert(alert_type, severity, source_ip, description):
+                db.session.add(Alert(
+                    owner_id=agent.user_id,
+                    agent_id=agent.id,
+                    session_id=state["session_id"],
+                    alert_type=alert_type,
+                    severity=severity,
+                    source_ip=source_ip,
+                    description=description,
+                ))
+
+            state["detector"] = ThreatDetector(current_app.config, on_alert)
+            detector_states[agent.id] = state
+        state["session_id"] = session_id
+        for record in normalized_records:
+            state["detector"].process(record)
 
     db.session.add_all(rows)
     run.last_packet_at = datetime.now(timezone.utc)
