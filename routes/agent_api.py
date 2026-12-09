@@ -150,7 +150,7 @@ def claim_agent():
 
 
 @agent_api_bp.post("/ingest")
-@limiter.limit("180 per minute")
+@limiter.limit("600 per minute")
 def ingest_packets():
     agent = _authenticated_agent()
     if not agent:
